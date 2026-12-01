@@ -34,7 +34,7 @@ export const GALLERY_PAGES: GalleryPage[] = Object.entries(CATEGORY_RANGES)
     pages.map((page) => ({
       page,
       category: category as Exclude<GalleryCategory, 'All'>,
-      src: `/images/k8ct1/page-${String(page).padStart(2, '0')}.jpg`,
+      src: `${import.meta.env.BASE_URL}images/k8ct1/page-${String(page).padStart(2, '0')}.jpg`,
     })),
   )
   .sort((a, b) => a.page - b.page)

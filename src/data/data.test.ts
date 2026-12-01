@@ -76,9 +76,9 @@ describe('gallery data', () => {
     )
   })
 
-  it('points each page to /images/k8ct1 with two-digit numbering', () => {
-    expect(GALLERY_PAGES[0].src).toBe('/images/k8ct1/page-01.jpg')
-    expect(GALLERY_PAGES[60].src).toBe('/images/k8ct1/page-61.jpg')
+  it('points each page to images/k8ct1 with two-digit numbering (base-path agnostic)', () => {
+    expect(GALLERY_PAGES[0].src).toMatch(/images\/k8ct1\/page-01\.jpg$/)
+    expect(GALLERY_PAGES[60].src).toMatch(/images\/k8ct1\/page-61\.jpg$/)
   })
 
   it('filters by category and returns all pages for All', () => {
