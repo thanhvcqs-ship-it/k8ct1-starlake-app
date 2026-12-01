@@ -4,7 +4,7 @@ import {
   calcItemPriceVnd,
   type CupSize,
 } from "../data/starbucksHanoi";
-import { COFFEE_PLAYERS } from "../data/coffeePlayers";
+import { COFFEE_PLAYERS, KIM_PLAYER_ID } from "../data/coffeePlayers";
 import {
   calculateExactCoffeeBill,
   formatMoneyVnd,
@@ -26,11 +26,15 @@ const LADDER_GAP = 66; // column spacing, wide enough for "Kieu Linh" at 11px
 const ladderColX = (i: number) => LADDER_PAD + i * LADDER_GAP;
 const ladderWidth = (n: number) => ladderColX(Math.max(n - 1, 0)) + LADDER_PAD;
 
+const inputCls =
+  "w-full rounded-xl border border-[#d6c7b2] bg-white px-3 py-2 text-sm";
+const labelCls = "block text-xs font-semibold text-[#5d6660] mb-1";
+
 export const StarbucksLadderTab: React.FC = () => {
   const [members, setMembers] = useState<Member[]>(INITIAL_MEMBERS);
   const [newMemberName, setNewMemberName] = useState<string>("");
 
-  const [whoOrders, setWhoOrders] = useState<string>("p-kim");
+  const [whoOrders, setWhoOrders] = useState<string>(KIM_PLAYER_ID);
   const [menuId, setMenuId] = useState<string>(STARBUCKS_HANOI_MENU[1].id);
   const [size, setSize] = useState<CupSize>("Grande");
   const [quantity, setQuantity] = useState<number>(1);
@@ -38,7 +42,7 @@ export const StarbucksLadderTab: React.FC = () => {
   const [orders, setOrders] = useState<CoffeeOrderItem[]>([
     {
       id: "seed-1",
-      playerId: "p-kim",
+      playerId: KIM_PLAYER_ID,
       itemName: "Caffè Latte",
       size: "Grande",
       quantity: 1,
@@ -56,7 +60,7 @@ export const StarbucksLadderTab: React.FC = () => {
 
   const [discountVnd, setDiscountVnd] = useState<number>(0);
   const [vatPercent, setVatPercent] = useState<number>(8);
-  const [leaderPaidVnd, setLeaderPaidVnd] = useState<number>(0);
+  const [kimContributionVnd, setKimContributionVnd] = useState<number>(500000);
   const [payer1Percent, setPayer1Percent] = useState<number>(50);
 
   const [seed, setSeed] = useState<number>(20261201);
@@ -67,17 +71,41 @@ export const StarbucksLadderTab: React.FC = () => {
     [members]
   );
 
+  // Kim always pays the fixed contribution, so Kim is excluded from the random ladder pool.
+  const poolMembers = useMemo(
+    () => activeMembers.filter((m) => m.id !== KIM_PLAYER_ID),
+    [activeMembers]
+  );
+  const ladderCandidateIds = useMemo(
+    () => poolMembers.map((m) => m.id),
+    [poolMembers]
+  );
+
   const ladder = useMemo(
-    () =>
-      pickTwoPayersByLadder(
-        activeMembers.map((m) => m.id),
-        seed
-      ),
-    [activeMembers, seed]
+    () => pickTwoPayersByLadder(ladderCandidateIds, seed),
+    [ladderCandidateIds, seed]
   );
 
   const payer1Id = revealed ? ladder.twoPayers?.[0] ?? null : null;
   const payer2Id = revealed ? ladder.twoPayers?.[1] ?? null : null;
+
+  // Kim covers up to the fixed amount; anything above it is split between the two payers.
+  const preview = useMemo(
+    () =>
+      calculateExactCoffeeBill({
+        orders,
+        discountVnd,
+        vatPercent,
+        leaderPaidVnd: 0,
+        payer1Id: null,
+        payer2Id: null,
+      }),
+    [orders, discountVnd, vatPercent]
+  );
+  const kimEffectiveVnd = Math.min(
+    preview.grandTotalVnd,
+    Math.max(0, Math.round(kimContributionVnd))
+  );
 
   const summary = useMemo(
     () =>
@@ -85,7 +113,7 @@ export const StarbucksLadderTab: React.FC = () => {
         orders,
         discountVnd,
         vatPercent,
-        leaderPaidVnd,
+        leaderPaidVnd: kimEffectiveVnd,
         payer1Id,
         payer2Id,
         payer1Percent,
@@ -94,12 +122,24 @@ export const StarbucksLadderTab: React.FC = () => {
       orders,
       discountVnd,
       vatPercent,
-      leaderPaidVnd,
+      kimEffectiveVnd,
       payer1Id,
       payer2Id,
       payer1Percent,
     ]
   );
+
+  const pickedPair = revealed && Boolean(payer1Id && payer2Id);
+  const statusText = !pickedPair
+    ? "Ready to Spin"
+    : summary.isExact
+      ? "✓ Exact Match"
+      : "⚠ Mismatch";
+  const statusCls = !pickedPair
+    ? "bg-[#efe7d8] text-[#5d6660]"
+    : summary.isExact
+      ? "bg-emerald-100 text-emerald-900"
+      : "bg-rose-100 text-rose-900";
 
   const handleAddMember = (e: React.FormEvent) => {
     e.preventDefault();
@@ -107,7 +147,6 @@ export const StarbucksLadderTab: React.FC = () => {
     if (!name) return;
     const id = `m-${Date.now()}`;
     setMembers((prev) => [...prev, { id, name, active: true }]);
-    setWhoOrders(id);
     setNewMemberName("");
     setRevealed(false);
   };
@@ -128,382 +167,344 @@ export const StarbucksLadderTab: React.FC = () => {
         unitPriceVnd,
       },
     ]);
+    setRevealed(false);
   };
 
   const p1 = members.find((m) => m.id === payer1Id);
   const p2 = members.find((m) => m.id === payer2Id);
 
   return (
-    <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      {/* Trái: Menu Starbucks Hà Nội & Tính toán */}
-      <div className="lg:col-span-7 space-y-5">
-        <div className="bg-[#fffdf9] border border-[#e3d9c8] rounded-2xl p-5 space-y-4">
+    <div className="max-w-6xl mx-auto w-full">
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Left: menu, bill and totals */}
+        <div className="lg:col-span-7 space-y-5">
+          <div className="bg-[#fffdf9] border border-[#e3d9c8] rounded-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-lg font-bold">Starbucks Hanoi Menu & Bill</h2>
+              <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${statusCls}`}>
+                {statusText}
+              </span>
+            </div>
+
+            <form onSubmit={handleAddDrink} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className={labelCls}>Orderer</label>
+                <select
+                  value={whoOrders}
+                  onChange={(e) => setWhoOrders(e.target.value)}
+                  className={inputCls}
+                >
+                  {members.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className={labelCls}>Starbucks Hanoi Drink</label>
+                <select
+                  value={menuId}
+                  onChange={(e) => setMenuId(e.target.value)}
+                  className={inputCls}
+                >
+                  {STARBUCKS_HANOI_MENU.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} ({formatMoneyVnd(m.basePriceVnd)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className={labelCls}>Size</label>
+                <select
+                  value={size}
+                  onChange={(e) => setSize(e.target.value as CupSize)}
+                  className={inputCls}
+                >
+                  <option value="Tall">Tall (+0 ₫)</option>
+                  <option value="Grande">Grande (+10,000 ₫)</option>
+                  <option value="Venti">Venti (+20,000 ₫)</option>
+                </select>
+              </div>
+
+              <div className="flex items-end gap-2">
+                <div className="w-24">
+                  <label className={labelCls}>Qty</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={quantity}
+                    onChange={(e) => setQuantity(Number(e.target.value))}
+                    className={inputCls}
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="flex-1 py-2 px-4 rounded-xl bg-[#0d3b38] hover:bg-[#092b29] text-white text-sm font-semibold"
+                >
+                  + Add to Bill
+                </button>
+              </div>
+            </form>
+
+            <div className="divide-y divide-[#efe7d8] border-t border-[#efe7d8] pt-2">
+              {orders.map((row) => {
+                const person = members.find((m) => m.id === row.playerId);
+                return (
+                  <div key={row.id} className="py-2 flex items-center justify-between text-sm gap-2">
+                    <div>
+                      <strong>{person?.name ?? "Guest"}:</strong> {row.itemName} ({row.size}) × {row.quantity}
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="font-bold">
+                        {formatMoneyVnd(row.quantity * row.unitPriceVnd)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOrders((prev) => prev.filter((x) => x.id !== row.id));
+                          setRevealed(false);
+                        }}
+                        className="text-xs text-rose-600 hover:underline"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-[#efe7d8] text-xs">
+              <div>
+                <label className="block font-semibold text-[#5d6660] mb-1">Discount (VND)</label>
+                <input
+                  type="number"
+                  min={0}
+                  step={1000}
+                  value={discountVnd}
+                  onChange={(e) => setDiscountVnd(Number(e.target.value))}
+                  className="w-full rounded-xl border border-[#d6c7b2] bg-white px-2.5 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[#5d6660] mb-1">VAT (%)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={30}
+                  value={vatPercent}
+                  onChange={(e) => setVatPercent(Number(e.target.value))}
+                  className="w-full rounded-xl border border-[#d6c7b2] bg-white px-2.5 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[#5d6660] mb-1">Kim's Contribution (VND)</label>
+                <input
+                  type="number"
+                  min={0}
+                  step={1000}
+                  value={kimContributionVnd}
+                  onChange={(e) => setKimContributionVnd(Number(e.target.value))}
+                  className="w-full rounded-xl border border-[#d6c7b2] bg-white px-2.5 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[#5d6660] mb-1">Payer 1 Split (%)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={payer1Percent}
+                  onChange={(e) => setPayer1Percent(Number(e.target.value))}
+                  className="w-full rounded-xl border border-[#d6c7b2] bg-white px-2.5 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="bg-[#faf6ee] border border-[#e5dac7] rounded-xl p-4 space-y-1.5 text-sm">
+              <div className="flex justify-between">
+                <span>Items Subtotal</span>
+                <strong>{formatMoneyVnd(summary.itemsTotalVnd)}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span>Discount</span>
+                <strong>-{formatMoneyVnd(summary.discountVnd)}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span>VAT ({vatPercent}%)</span>
+                <strong>+{formatMoneyVnd(summary.vatVnd)}</strong>
+              </div>
+              <div className="flex justify-between pt-1.5 border-t border-[#e5dac7] text-base font-bold text-[#0d3b38]">
+                <span>Grand Total</span>
+                <span>{formatMoneyVnd(summary.grandTotalVnd)}</span>
+              </div>
+              <div className="flex justify-between text-xs text-[#5d6660]">
+                <span>Kim's Fixed Contribution</span>
+                <strong>{formatMoneyVnd(kimEffectiveVnd)}</strong>
+              </div>
+              <div className="flex justify-between text-xs text-[#5d6660]">
+                <span>Remaining Split (2 Payers)</span>
+                <strong>{formatMoneyVnd(summary.remainingVnd)}</strong>
+              </div>
+            </div>
+
+            {pickedPair && p1 && p2 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300">
+                  <div className="text-xs font-bold text-amber-900">Payer #1: {p1.name}</div>
+                  <div className="text-base font-bold mt-1">
+                    {formatMoneyVnd(summary.payer1AmountVnd)}
+                  </div>
+                </div>
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300">
+                  <div className="text-xs font-bold text-amber-900">Payer #2: {p2.name}</div>
+                  <div className="text-base font-bold mt-1">
+                    {formatMoneyVnd(summary.payer2AmountVnd)}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-[#67706a] italic">
+                Press &ldquo;Spin to Pick 2 Payers&rdquo; to choose the two payers who split the remaining amount.
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Right: 2-payer ladder game */}
+        <div className="lg:col-span-5 bg-[#fffdf9] border border-[#e3d9c8] rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold">
-              Starbucks Hanoi Menu & Hóa đơn
-            </h2>
-            <span
-              className={`text-xs font-bold px-2.5 py-1 rounded-full ${
-                summary.isExact
-                  ? "bg-emerald-100 text-emerald-900"
-                  : "bg-rose-100 text-rose-900"
-              }`}
-            >
-              {summary.isExact ? "✓ Khớp tổng 100%" : "⚠ Lệch tổng"}
+            <h2 className="text-lg font-bold">2-Payer Ladder Game</h2>
+            <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[#efe7d8]">
+              {poolMembers.length} in pool · {activeMembers.length} total
             </span>
           </div>
 
-          <form
-            onSubmit={handleAddDrink}
-            className="grid grid-cols-1 sm:grid-cols-2 gap-3"
-          >
-            <div>
-              <label className="block text-xs font-semibold text-[#5d6660] mb-1">
-                Người gọi món
-              </label>
-              <select
-                value={whoOrders}
-                onChange={(e) => setWhoOrders(e.target.value)}
-                className="w-full rounded-xl border border-[#d6c7b2] bg-white px-3 py-2 text-sm"
-              >
-                {members.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-[#5d6660] mb-1">
-                Món Starbucks Hà Nội
-              </label>
-              <select
-                value={menuId}
-                onChange={(e) => setMenuId(e.target.value)}
-                className="w-full rounded-xl border border-[#d6c7b2] bg-white px-3 py-2 text-sm"
-              >
-                {STARBUCKS_HANOI_MENU.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name} ({formatMoneyVnd(m.basePriceVnd)})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-[#5d6660] mb-1">
-                Size
-              </label>
-              <select
-                value={size}
-                onChange={(e) => setSize(e.target.value as CupSize)}
-                className="w-full rounded-xl border border-[#d6c7b2] bg-white px-3 py-2 text-sm"
-              >
-                <option value="Tall">Tall (+0 ₫)</option>
-                <option value="Grande">Grande (+10.000 ₫)</option>
-                <option value="Venti">Venti (+20.000 ₫)</option>
-              </select>
-            </div>
-
-            <div className="flex items-end gap-2">
-              <div className="w-24">
-                <label className="block text-xs font-semibold text-[#5d6660] mb-1">
-                  Số lượng
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={50}
-                  value={quantity}
-                  onChange={(e) => setQuantity(Number(e.target.value))}
-                  className="w-full rounded-xl border border-[#d6c7b2] bg-white px-3 py-2 text-sm"
-                />
-              </div>
-              <button
-                type="submit"
-                className="flex-1 py-2 px-4 rounded-xl bg-[#0d3b38] hover:bg-[#092b29] text-white text-sm font-semibold"
-              >
-                + Thêm vào bill
-              </button>
-            </div>
+          <form onSubmit={handleAddMember} className="flex gap-2">
+            <input
+              type="text"
+              placeholder="Add participant name..."
+              value={newMemberName}
+              onChange={(e) => setNewMemberName(e.target.value)}
+              className="flex-1 rounded-xl border border-[#d6c7b2] bg-white px-3 py-2 text-sm"
+            />
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl bg-[#efe7d8] hover:bg-[#e3d5be] text-sm font-semibold"
+            >
+              Add
+            </button>
           </form>
 
-          <div className="divide-y divide-[#efe7d8] border-t border-[#efe7d8] pt-2">
-            {orders.map((row) => {
-              const person = members.find((m) => m.id === row.playerId);
-              return (
-                <div
-                  key={row.id}
-                  className="py-2 flex items-center justify-between text-sm gap-2"
-                >
-                  <div>
-                    <strong>{person?.name ?? "Khách"}:</strong> {row.itemName}{" "}
-                    ({row.size}) × {row.quantity}
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="font-bold">
-                      {formatMoneyVnd(row.quantity * row.unitPriceVnd)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setOrders((prev) => prev.filter((x) => x.id !== row.id))
-                      }
-                      className="text-xs text-rose-600 hover:underline"
-                    >
-                      Xóa
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+          <div className="flex flex-wrap gap-2">
+            {members.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => {
+                  setMembers((prev) =>
+                    prev.map((x) => (x.id === m.id ? { ...x, active: !x.active } : x))
+                  );
+                  setRevealed(false);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border ${
+                  m.active
+                    ? "bg-[#faf6ee] border-[#d6c7b2]"
+                    : "bg-stone-100 border-stone-200 text-stone-400 line-through"
+                }`}
+              >
+                {m.active ? "✓" : "×"} {m.name}
+                {m.id === KIM_PLAYER_ID ? " (fixed)" : ""}
+              </button>
+            ))}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-[#efe7d8] text-xs">
-            <div>
-              <label className="block font-semibold text-[#5d6660] mb-1">
-                Giảm giá (₫)
-              </label>
-              <input
-                type="number"
-                min={0}
-                step={1000}
-                value={discountVnd}
-                onChange={(e) => setDiscountVnd(Number(e.target.value))}
-                className="w-full rounded-xl border border-[#d6c7b2] bg-white px-2.5 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-[#5d6660] mb-1">
-                VAT (%)
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={30}
-                value={vatPercent}
-                onChange={(e) => setVatPercent(Number(e.target.value))}
-                className="w-full rounded-xl border border-[#d6c7b2] bg-white px-2.5 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-[#5d6660] mb-1">
-                Leader góp (₫)
-              </label>
-              <input
-                type="number"
-                min={0}
-                step={1000}
-                value={leaderPaidVnd}
-                onChange={(e) => setLeaderPaidVnd(Number(e.target.value))}
-                className="w-full rounded-xl border border-[#d6c7b2] bg-white px-2.5 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-[#5d6660] mb-1">
-                Tỷ lệ Payer 1 (%)
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={payer1Percent}
-                onChange={(e) => setPayer1Percent(Number(e.target.value))}
-                className="w-full rounded-xl border border-[#d6c7b2] bg-white px-2.5 py-2 text-sm"
-              />
-            </div>
-          </div>
-
-          <div className="bg-[#faf6ee] border border-[#e5dac7] rounded-xl p-4 space-y-1.5 text-sm">
-            <div className="flex justify-between">
-              <span>Tiền món:</span>
-              <strong>{formatMoneyVnd(summary.itemsTotalVnd)}</strong>
-            </div>
-            <div className="flex justify-between">
-              <span>Giảm giá:</span>
-              <strong>-{formatMoneyVnd(summary.discountVnd)}</strong>
-            </div>
-            <div className="flex justify-between">
-              <span>VAT ({vatPercent}%):</span>
-              <strong>+{formatMoneyVnd(summary.vatVnd)}</strong>
-            </div>
-            <div className="flex justify-between pt-1.5 border-t border-[#e5dac7] text-base font-bold text-[#0d3b38]">
-              <span>Tổng thanh toán:</span>
-              <span>{formatMoneyVnd(summary.grandTotalVnd)}</span>
-            </div>
-            <div className="flex justify-between text-xs text-[#5d6660]">
-              <span>Còn lại chia cho 2 người:</span>
-              <strong>{formatMoneyVnd(summary.remainingVnd)}</strong>
-            </div>
-          </div>
-
-          {revealed && p1 && p2 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300">
-                <div className="text-xs font-bold text-amber-900">
-                  Người trả #1: {p1.name}
-                </div>
-                <div className="text-base font-bold mt-1">
-                  {formatMoneyVnd(summary.payer1AmountVnd)}
-                </div>
-              </div>
-              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300">
-                <div className="text-xs font-bold text-amber-900">
-                  Người trả #2: {p2.name}
-                </div>
-                <div className="text-base font-bold mt-1">
-                  {formatMoneyVnd(summary.payer2AmountVnd)}
-                </div>
-              </div>
+          {ladderCandidateIds.length < 3 ? (
+            <div className="p-3 rounded-xl bg-rose-50 text-rose-700 text-xs font-semibold">
+              At least 3 participants (excluding Kim) are needed to pick 2 payers.
             </div>
           ) : (
-            <p className="text-xs text-[#67706a] italic">
-              Bấm &ldquo;Quay chọn 2 người trả&rdquo; bên phải để tính số tiền cho 2 người được chọn.
-            </p>
-          )}
-        </div>
-      </div>
+            <>
+              <div className="bg-[#faf6ee] border border-[#e5dac7] rounded-xl p-3 overflow-x-auto">
+                <svg
+                  width={ladderWidth(poolMembers.length)}
+                  height={205}
+                  className="select-none"
+                  role="img"
+                  aria-label="Ladder choosing two payers"
+                >
+                  {poolMembers.map((m, idx) => {
+                    const x = ladderColX(idx);
+                    const isChosen = revealed && (m.id === payer1Id || m.id === payer2Id);
+                    return (
+                      <g key={m.id}>
+                        <text
+                          x={x}
+                          y={16}
+                          textAnchor="middle"
+                          fontSize="11"
+                          fontWeight={isChosen ? "700" : "500"}
+                          fill={isChosen ? "#0d3b38" : "#1f2421"}
+                        >
+                          {m.name}
+                        </text>
+                        <line x1={x} y1={24} x2={x} y2={180} stroke="#c8b9a3" strokeWidth="2.5" />
+                        <circle
+                          cx={x}
+                          cy={191}
+                          r={10}
+                          fill={revealed && idx < 2 ? "#0d3b38" : "#efe7d8"}
+                        />
+                        <text
+                          x={x}
+                          y={195}
+                          textAnchor="middle"
+                          fontSize="9"
+                          fontWeight="700"
+                          fill={revealed && idx < 2 ? "#ffffff" : "#4a524d"}
+                        >
+                          {revealed && idx < 2 ? "PAY" : "•"}
+                        </text>
+                      </g>
+                    );
+                  })}
 
-      {/* Phải: Game chọn 2 người trả */}
-      <div className="lg:col-span-5 bg-[#fffdf9] border border-[#e3d9c8] rounded-2xl p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold">Mini-Game Chọn 2 Người Trả</h2>
-          <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[#efe7d8]">
-            {activeMembers.length} người
-          </span>
-        </div>
-
-        <form onSubmit={handleAddMember} className="flex gap-2">
-          <input
-            type="text"
-            placeholder="Thêm tên người tham gia..."
-            value={newMemberName}
-            onChange={(e) => setNewMemberName(e.target.value)}
-            className="flex-1 rounded-xl border border-[#d6c7b2] bg-white px-3 py-2 text-sm"
-          />
-          <button
-            type="submit"
-            className="px-4 py-2 rounded-xl bg-[#efe7d8] hover:bg-[#e3d5be] text-sm font-semibold"
-          >
-            Thêm
-          </button>
-        </form>
-
-        <div className="flex flex-wrap gap-2">
-          {members.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => {
-                setMembers((prev) =>
-                  prev.map((x) =>
-                    x.id === m.id ? { ...x, active: !x.active } : x
-                  )
-                );
-                setRevealed(false);
-              }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border ${
-                m.active
-                  ? "bg-[#faf6ee] border-[#d6c7b2]"
-                  : "bg-stone-100 border-stone-200 text-stone-400 line-through"
-              }`}
-            >
-              {m.active ? "✓" : "×"} {m.name}
-            </button>
-          ))}
-        </div>
-
-        {activeMembers.length < 3 ? (
-          <div className="p-3 rounded-xl bg-rose-50 text-rose-700 text-xs font-semibold">
-            Cần tối thiểu 3 người tham gia để chọn 2 người thanh toán.
-          </div>
-        ) : (
-          <>
-            <div className="bg-[#faf6ee] border border-[#e5dac7] rounded-xl p-3 overflow-x-auto">
-              <svg
-                width={ladderWidth(activeMembers.length)}
-                height={205}
-                className="select-none"
-                role="img"
-                aria-label="Ladder choosing two payers"
-              >
-                {activeMembers.map((m, idx) => {
-                  const x = ladderColX(idx);
-                  const isChosen =
-                    revealed && (m.id === payer1Id || m.id === payer2Id);
-                  return (
-                    <g key={m.id}>
-                      <text
-                        x={x}
-                        y={16}
-                        textAnchor="middle"
-                        fontSize="11"
-                        fontWeight={isChosen ? "700" : "500"}
-                        fill={isChosen ? "#0d3b38" : "#1f2421"}
-                      >
-                        {m.name}
-                      </text>
+                  {ladder.rungs.map((r, i) => {
+                    const y = 34 + ((r.row + 0.5) / ladder.numRows) * 138;
+                    return (
                       <line
-                        x1={x}
-                        y1={24}
-                        x2={x}
-                        y2={180}
-                        stroke="#c8b9a3"
+                        key={i}
+                        x1={ladderColX(r.col)}
+                        y1={y}
+                        x2={ladderColX(r.col + 1)}
+                        y2={y}
+                        stroke="#8b6b43"
                         strokeWidth="2.5"
                       />
-                      <circle
-                        cx={x}
-                        cy={191}
-                        r={10}
-                        fill={revealed && idx < 2 ? "#0d3b38" : "#efe7d8"}
-                      />
-                      <text
-                        x={x}
-                        y={195}
-                        textAnchor="middle"
-                        fontSize="9"
-                        fontWeight="700"
-                        fill={revealed && idx < 2 ? "#ffffff" : "#4a524d"}
-                      >
-                        {revealed && idx < 2 ? "PAY" : "•"}
-                      </text>
-                    </g>
-                  );
-                })}
+                    );
+                  })}
+                </svg>
+              </div>
 
-                {ladder.rungs.map((r, i) => {
-                  const y = 34 + ((r.row + 0.5) / ladder.numRows) * 138;
-                  const x1 = ladderColX(r.col);
-                  const x2 = ladderColX(r.col + 1);
-                  return (
-                    <line
-                      key={i}
-                      x1={x1}
-                      y1={y}
-                      x2={x2}
-                      y2={y}
-                      stroke="#8b6b43"
-                      strokeWidth="2.5"
-                    />
-                  );
-                })}
-              </svg>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setSeed((s) => s + 971);
-                setRevealed(true);
-              }}
-              className="w-full py-3 px-4 rounded-xl bg-[#0d3b38] hover:bg-[#092b29] text-white font-bold text-sm transition"
-            >
-              Quay chọn 2 người trả
-            </button>
-          </>
-        )}
-      </div>
-    </section>
+              <button
+                type="button"
+                onClick={() => {
+                  setSeed((s) => s + 971);
+                  setRevealed(true);
+                }}
+                className="w-full py-3 px-4 rounded-xl bg-[#0d3b38] hover:bg-[#092b29] text-white font-bold text-sm transition"
+              >
+                Spin to Pick 2 Payers
+              </button>
+            </>
+          )}
+        </div>
+      </section>
+    </div>
   );
 };

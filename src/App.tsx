@@ -11,7 +11,7 @@ const TABS = [
   { id: 'units', label: 'Unit Mix & Standards' },
   { id: 'gallery', label: 'Visual Gallery' },
   { id: 'quiz', label: 'Thematic Quiz' },
-  { id: 'coffee', label: '4. Starbucks Ladder Game' },
+  { id: 'coffee', label: 'Starbucks Ladder Game' },
 ] as const
 
 type TabId = (typeof TABS)[number]['id']

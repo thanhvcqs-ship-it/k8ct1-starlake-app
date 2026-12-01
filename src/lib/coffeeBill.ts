@@ -147,5 +147,5 @@ export function pickTwoPayersByLadder(
 }
 
 export function formatMoneyVnd(val: number): string {
-  return `${Math.round(val).toLocaleString("vi-VN")} ₫`;
+  return `${Math.round(val).toLocaleString("en-US")} ₫`;
 }

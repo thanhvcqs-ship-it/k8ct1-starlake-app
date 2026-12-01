@@ -17,3 +17,7 @@ export const COFFEE_PLAYERS: CoffeePlayer[] = [
   { id: "p-my-linh", name: "My Linh" },
   { id: "p-kieu-linh", name: "Kieu Linh" },
 ];
+
+/** Kim pays a fixed contribution and is excluded from the random 2-payer ladder. */
+export const KIM_PLAYER_ID = "p-kim";
+export const KIM_FIXED_CONTRIBUTION_VND = 500000;
