@@ -642,6 +642,94 @@
   border-top: 1px solid var(--champagne-deep);
 }
 
+/* ---------- Starbucks ladder suspense ---------- */
+.ladder-glow {
+  animation: ladder-pulse 1.2s ease-in-out infinite;
+  border-radius: 12px;
+}
+
+@keyframes ladder-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 rgba(229, 196, 139, 0);
+  }
+  50% {
+    box-shadow: 0 0 24px rgba(229, 196, 139, 0.6);
+  }
+}
+
+.ladder-rung-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: rung-draw 0.5s ease forwards;
+}
+
+@keyframes rung-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.winner-pop {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: winner-pop 0.6s ease-out 2;
+  filter: drop-shadow(0 0 6px #e5c48b);
+}
+
+@keyframes winner-pop {
+  0% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.35);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.confetti-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.confetti-piece {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--c);
+  animation: confetti-fly 1.2s ease-out forwards;
+}
+
+@keyframes confetti-fly {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+    opacity: 1;
+  }
+  to {
+    transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) rotate(var(--rot));
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ladder-glow,
+  .ladder-rung-draw,
+  .winner-pop,
+  .confetti-piece {
+    animation: none;
+  }
+  .ladder-rung-draw {
+    stroke-dashoffset: 0;
+  }
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width: 900px) {
   .block-grid {

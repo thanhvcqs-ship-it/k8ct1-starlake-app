@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   STARBUCKS_HANOI_MENU,
   calcItemPriceVnd,
@@ -11,6 +11,7 @@ import {
   pickTwoPayersByLadder,
   type CoffeeOrderItem,
 } from "../lib/coffeeBill";
+import { SPIN_DURATION_MS } from "../lib/spin";
 
 interface Member {
   id: string;
@@ -25,6 +26,15 @@ const LADDER_PAD = 40; // room for the first/last name labels
 const LADDER_GAP = 66; // column spacing, wide enough for "Kieu Linh" at 11px
 const ladderColX = (i: number) => LADDER_PAD + i * LADDER_GAP;
 const ladderWidth = (n: number) => ladderColX(Math.max(n - 1, 0)) + LADDER_PAD;
+
+// Confetti pieces: fixed offsets so the burst looks the same every time.
+const CONFETTI_COLORS = ["#e5c48b", "#0d3b38", "#f4efe6", "#c9a463"];
+const CONFETTI = Array.from({ length: 24 }, (_, i) => ({
+  dx: `${((i * 37) % 220) - 110}px`,
+  dy: `${-(70 + ((i * 53) % 130))}px`,
+  rot: `${(i * 97) % 540}deg`,
+  color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+}));
 
 const inputCls =
   "w-full rounded-xl border border-[#d6c7b2] bg-white px-3 py-2 text-sm";
@@ -64,7 +74,15 @@ export const StarbucksLadderTab: React.FC = () => {
   const [payer1Percent, setPayer1Percent] = useState<number>(50);
 
   const [seed, setSeed] = useState<number>(20261201);
+  const [spinId, setSpinId] = useState<number>(0);
   const [revealed, setRevealed] = useState<boolean>(false);
+
+  // Suspense sequence state
+  const [isSpinning, setIsSpinning] = useState<boolean>(false);
+  const [secondsLeft, setSecondsLeft] = useState<number>(0);
+  const [cycleName, setCycleName] = useState<string>("");
+  const timerRef = useRef<number | null>(null);
+  const [burst, setBurst] = useState<number>(0);
 
   const activeMembers = useMemo(
     () => members.filter((m) => m.active),
@@ -86,6 +104,7 @@ export const StarbucksLadderTab: React.FC = () => {
     [ladderCandidateIds, seed]
   );
 
+  // Payers stay hidden until the suspense sequence finishes.
   const payer1Id = revealed ? ladder.twoPayers?.[0] ?? null : null;
   const payer2Id = revealed ? ladder.twoPayers?.[1] ?? null : null;
 
@@ -129,17 +148,64 @@ export const StarbucksLadderTab: React.FC = () => {
     ]
   );
 
+  // Stop any running timer if the tab unmounts mid-spin.
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearInterval(timerRef.current);
+    };
+  }, []);
+
   const pickedPair = revealed && Boolean(payer1Id && payer2Id);
-  const statusText = !pickedPair
-    ? "Ready to Spin"
-    : summary.isExact
-      ? "✓ Exact Match"
-      : "⚠ Mismatch";
-  const statusCls = !pickedPair
-    ? "bg-[#efe7d8] text-[#5d6660]"
-    : summary.isExact
-      ? "bg-emerald-100 text-emerald-900"
-      : "bg-rose-100 text-rose-900";
+  const statusText = isSpinning
+    ? "Revealing…"
+    : !pickedPair
+      ? "Ready to Spin"
+      : summary.isExact
+        ? "✓ Exact Match"
+        : "⚠ Mismatch";
+  const statusCls = isSpinning
+    ? "bg-[#e5c48b] text-[#1f2421]"
+    : !pickedPair
+      ? "bg-[#efe7d8] text-[#5d6660]"
+      : summary.isExact
+        ? "bg-emerald-100 text-emerald-900"
+        : "bg-rose-100 text-rose-900";
+
+  // Ends the suspense: stops the timer, locks in the seeded result, and fires the confetti.
+  const finishSpin = () => {
+    if (timerRef.current !== null) window.clearInterval(timerRef.current);
+    timerRef.current = null;
+    setIsSpinning(false);
+    setSecondsLeft(0);
+    setRevealed(true);
+    setBurst((b) => b + 1);
+  };
+
+  const startFiveSecondSpin = () => {
+    if (isSpinning || ladderCandidateIds.length < 3) return;
+
+    const nextSeed = seed + 971;
+    setSeed(nextSeed);
+    setSpinId((n) => n + 1);
+    setRevealed(false);
+    setIsSpinning(true);
+    setSecondsLeft(SPIN_DURATION_MS / 1000);
+
+    const startTime = Date.now();
+    const durationMs = SPIN_DURATION_MS;
+
+    timerRef.current = window.setInterval(() => {
+      const elapsed = Date.now() - startTime;
+      const remaining = Math.max(0, Math.ceil((durationMs - elapsed) / 1000));
+      setSecondsLeft(remaining);
+
+      // Random names keep the suspense going; the actual payers come from the seeded ladder.
+      const randMember = poolMembers[Math.floor(Math.random() * poolMembers.length)];
+      if (randMember) setCycleName(randMember.name);
+
+      if (elapsed >= durationMs) finishSpin();
+    }, 90);
+  };
 
   const handleAddMember = (e: React.FormEvent) => {
     e.preventDefault();
@@ -172,6 +238,7 @@ export const StarbucksLadderTab: React.FC = () => {
 
   const p1 = members.find((m) => m.id === payer1Id);
   const p2 = members.find((m) => m.id === payer2Id);
+  const showRungs = isSpinning || revealed;
 
   return (
     <div className="max-w-6xl mx-auto w-full">
@@ -377,7 +444,7 @@ export const StarbucksLadderTab: React.FC = () => {
         </div>
 
         {/* Right: 2-payer ladder game */}
-        <div className="lg:col-span-5 bg-[#fffdf9] border border-[#e3d9c8] rounded-2xl p-5 space-y-4">
+        <div className="lg:col-span-5 relative overflow-hidden bg-[#fffdf9] border border-[#e3d9c8] rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-bold">2-Payer Ladder Game</h2>
             <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-[#efe7d8]">
@@ -406,13 +473,14 @@ export const StarbucksLadderTab: React.FC = () => {
               <button
                 key={m.id}
                 type="button"
+                disabled={isSpinning}
                 onClick={() => {
                   setMembers((prev) =>
                     prev.map((x) => (x.id === m.id ? { ...x, active: !x.active } : x))
                   );
                   setRevealed(false);
                 }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border disabled:opacity-50 ${
                   m.active
                     ? "bg-[#faf6ee] border-[#d6c7b2]"
                     : "bg-stone-100 border-stone-200 text-stone-400 line-through"
@@ -430,7 +498,21 @@ export const StarbucksLadderTab: React.FC = () => {
             </div>
           ) : (
             <>
-              <div className="bg-[#faf6ee] border border-[#e5dac7] rounded-xl p-3 overflow-x-auto">
+              {isSpinning && (
+                <div className="rounded-xl bg-[#0d3b38] text-[#e5c48b] p-4 text-center space-y-1">
+                  <div className="text-xs tracking-widest uppercase">Revealing in</div>
+                  <div className="text-4xl font-bold tabular-nums">{secondsLeft}</div>
+                  <div className="text-sm text-[#f4efe6]">
+                    Drawing… <span className="font-semibold">{cycleName}</span>
+                  </div>
+                </div>
+              )}
+
+              <div
+                className={`bg-[#faf6ee] border border-[#e5dac7] rounded-xl p-3 overflow-x-auto ${
+                  isSpinning ? "ladder-glow" : ""
+                }`}
+              >
                 <svg
                   width={ladderWidth(poolMembers.length)}
                   height={205}
@@ -450,6 +532,7 @@ export const StarbucksLadderTab: React.FC = () => {
                           fontSize="11"
                           fontWeight={isChosen ? "700" : "500"}
                           fill={isChosen ? "#0d3b38" : "#1f2421"}
+                          className={isChosen ? "winner-pop" : undefined}
                         >
                           {m.name}
                         </text>
@@ -459,6 +542,7 @@ export const StarbucksLadderTab: React.FC = () => {
                           cy={191}
                           r={10}
                           fill={revealed && idx < 2 ? "#0d3b38" : "#efe7d8"}
+                          className={isChosen ? "winner-pop" : undefined}
                         />
                         <text
                           x={x}
@@ -474,34 +558,70 @@ export const StarbucksLadderTab: React.FC = () => {
                     );
                   })}
 
-                  {ladder.rungs.map((r, i) => {
-                    const y = 34 + ((r.row + 0.5) / ladder.numRows) * 138;
-                    return (
-                      <line
-                        key={i}
-                        x1={ladderColX(r.col)}
-                        y1={y}
-                        x2={ladderColX(r.col + 1)}
-                        y2={y}
-                        stroke="#8b6b43"
-                        strokeWidth="2.5"
-                      />
-                    );
-                  })}
+                  {/* Keyed by spin so the rungs redraw from top to bottom on every spin. */}
+                  <g key={spinId}>
+                    {ladder.rungs.map((r, i) => {
+                      const y = 34 + ((r.row + 0.5) / ladder.numRows) * 138;
+                      return (
+                        <line
+                          key={i}
+                          x1={ladderColX(r.col)}
+                          y1={y}
+                          x2={ladderColX(r.col + 1)}
+                          y2={y}
+                          stroke="#8b6b43"
+                          strokeWidth="2.5"
+                          pathLength={1}
+                          className={showRungs ? "ladder-rung-draw" : undefined}
+                          style={
+                            showRungs
+                              ? { animationDelay: `${(r.row / ladder.numRows) * (SPIN_DURATION_MS / 1000) * 0.8}s` }
+                              : undefined
+                          }
+                        />
+                      );
+                    })}
+                  </g>
                 </svg>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setSeed((s) => s + 971);
-                  setRevealed(true);
-                }}
-                className="w-full py-3 px-4 rounded-xl bg-[#0d3b38] hover:bg-[#092b29] text-white font-bold text-sm transition"
-              >
-                Spin to Pick 2 Payers
-              </button>
+              {isSpinning ? (
+                <button
+                  type="button"
+                  onClick={finishSpin}
+                  className="w-full py-2.5 px-4 rounded-xl border border-[#0d3b38] text-[#0d3b38] font-semibold text-sm hover:bg-[#efe7d8]"
+                >
+                  Skip / Reveal Now
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={startFiveSecondSpin}
+                  className="w-full py-3 px-4 rounded-xl bg-[#0d3b38] hover:bg-[#092b29] text-white font-bold text-sm transition"
+                >
+                  Spin to Pick 2 Payers
+                </button>
+              )}
             </>
+          )}
+
+          {burst > 0 && (
+            <div key={burst} className="confetti-layer" aria-hidden="true">
+              {CONFETTI.map((c, i) => (
+                <span
+                  key={i}
+                  className="confetti-piece"
+                  style={
+                    {
+                      "--dx": c.dx,
+                      "--dy": c.dy,
+                      "--rot": c.rot,
+                      "--c": c.color,
+                    } as React.CSSProperties
+                  }
+                />
+              ))}
+            </div>
           )}
         </div>
       </section>
