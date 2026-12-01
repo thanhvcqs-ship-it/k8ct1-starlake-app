@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { GalleryTab } from './components/GalleryTab'
 import { OverviewTab } from './components/OverviewTab'
 import { QuizTab } from './components/QuizTab'
+import { StarbucksLadderTab } from './components/StarbucksLadderTab'
 import { UnitMixTab } from './components/UnitMixTab'
 import './App.css'
 
@@ -10,6 +11,7 @@ const TABS = [
   { id: 'units', label: 'Unit Mix & Standards' },
   { id: 'gallery', label: 'Visual Gallery' },
   { id: 'quiz', label: 'Thematic Quiz' },
+  { id: 'coffee', label: '4. Starbucks Ladder Game' },
 ] as const
 
 type TabId = (typeof TABS)[number]['id']
@@ -35,7 +37,15 @@ function App() {
               id={`tab-${t.id}`}
               aria-selected={tab === t.id}
               aria-controls={`panel-${t.id}`}
-              className={`tab${tab === t.id ? ' is-active' : ''}`}
+              className={
+                t.id === 'coffee'
+                  ? `px-4 py-2 rounded-xl text-sm font-semibold transition ${
+                      tab === 'coffee'
+                        ? 'bg-[#e5c48b] text-[#1f2421]'
+                        : 'bg-white/10 text-white hover:bg-white/20'
+                    }`
+                  : `tab${tab === t.id ? ' is-active' : ''}`
+              }
               onClick={() => setTab(t.id)}
             >
               {t.label}
@@ -54,6 +64,7 @@ function App() {
         {tab === 'units' && <UnitMixTab />}
         {tab === 'gallery' && <GalleryTab />}
         {tab === 'quiz' && <QuizTab />}
+        {tab === 'coffee' && <StarbucksLadderTab />}
       </main>
 
       <footer className="site-footer">
